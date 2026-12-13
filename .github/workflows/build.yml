@@ -1,0 +1,75 @@
+
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Prepare game
+        run: |
+          unzip -q obychnaya-igra.zip -d extracted
+          HTML_PATH=$(find extracted -type f -name index.html | head -n 1)
+          test -n "$HTML_PATH"
+          mkdir -p www
+          cp -R "$(dirname "$HTML_PATH")/." www/
+
+      - name: Install Capacitor
+        run: |
+          npm init -y
+          npm install @capacitor/core@7.4.3 @capacitor/ios@7.4.3
+          npm install --save-dev @capacitor/cli@7.4.3
+
+      - name: Configure app
+        run: |
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.example.obychnayaigra",
+            "appName": "Obychnaya Igra",
+            "webDir": "www"
+          }
+          EOF
+
+      - name: Create iOS project
+        run: npx cap add ios --packagemanager SPM
+
+      - name: Sync
+        run: npx cap sync ios
+
+      - name: Build
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -r obychnaya-igra.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: obychnaya-igra-ipa
+          path: obychnaya-igra.ipa
